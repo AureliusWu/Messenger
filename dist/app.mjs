@@ -1,3 +1,4 @@
+import {activeDialog} from './dialogs.mjs';
 import {SKINS,validSkin,skinArt,skillIcon,artReady} from './art.mjs';
 import {createLandscapeGate} from './orientation.mjs';
 import {ensureDraft,recommendedChoice,stepDraft,toggleDraft} from './draft.mjs';
@@ -339,7 +340,7 @@ for(const id of ['dash','pulse'])$(id).addEventListener('click',e=>{if(e.detail=
 window.addEventListener('keydown',e=>{
   if(landscapeGate.blocked){if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();return;}
   if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
-  const modal=document.querySelector('dialog[open]');
+  const modal=activeDialog(document);
   if(screen==='game'&&!modal&&['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   if(!e.repeat&&(e.code==='KeyP'||e.code==='Escape')&&screen==='game'){
     if(modal?.id==='upgrade-dialog'){e.preventDefault();toggleDraft(run);if(ensureDraft(run)?.held){feedback.cancel();clearInput();}updateDraftClock();checkpoint();return;}if(modal&&modal.id!=='pause-dialog')return;
@@ -419,7 +420,7 @@ artReady.then(()=>{window.emberCourierNative=Object.freeze({
   pause(){clearInput();checkpoint();pauseGame();audio.suspend();return true;},
   back(){
     if(landscapeGate.check())return true;
-    const modal=[...document.querySelectorAll('dialog[open]')].at(-1);
+    const modal=activeDialog(document);
     if(modal){const cancel=new Event('cancel',{cancelable:true});if(modal.dispatchEvent(cancel))modal.close();checkpoint();return true;}
     if(screen==='game'){pauseGame();return true;}
     return false;
