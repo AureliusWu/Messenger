@@ -2,11 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
-async function worker(){
-  const origin='https://game.example',scope=origin+'/Game1/',listeners={},stores=new Map();let online=true,claimed=false,windows=1,skipped=false;
+async function worker(prefix='/Messenger/'){
+  const origin='https://game.example',scope=origin+prefix,listeners={},stores=new Map();let online=true,claimed=false,windows=1,skipped=false;
   const urlOf=request=>typeof request==='string'?new URL(request,scope).href:request.url;
   const normalize=(request,options={})=>{const u=new URL(urlOf(request));if(options.ignoreSearch)u.search='';return u.href;};
-  const network=async request=>{if(!online)throw new Error('offline');const u=new URL(urlOf(request));const name=u.pathname.slice('/Game1/'.length)||'index.html';return new Response(await fs.readFile(new URL('../dist/'+name,import.meta.url)));};
+  const network=async request=>{if(!online)throw new Error('offline');const u=new URL(urlOf(request));assert.ok(u.origin===origin&&u.pathname.startsWith(prefix),'precache must stay under '+scope);const name=u.pathname.slice(prefix.length)||'index.html';return new Response(await fs.readFile(new URL('../dist/'+name,import.meta.url)));};
   const caches={
     async open(name){if(!stores.has(name))stores.set(name,new Map());const store=stores.get(name);return {
       async addAll(files){for(const f of files)store.set(normalize(f),await network(f));},
@@ -24,7 +24,26 @@ async function worker(){
   const apply=async()=>{let pending,response;listeners.message({data:{type:'EMBER_APPLY_WAITING'},ports:[{postMessage:message=>response=message}],waitUntil:p=>pending=p});await pending;return response;};
   return {lifecycle,get,caches,offline:()=>online=false,claimed:()=>claimed,windows:n=>windows=n,apply,skipped:()=>skipped};
 }
-test('the entire precache installs correctly under a repository subdirectory',async()=>{const w=await worker();await w.lifecycle('install');w.offline();const index=await w.get('./');assert.match(await index.text(),/余烬信使/);for(const name of ['app.mjs','core.mjs','render.mjs','audio.mjs','style.css','manifest.webmanifest','icon-512.png'])assert.ok((await w.get(name)).ok,name);});
+for(const prefix of ['/','/Messenger/','/Game1/']){
+  test(`offline shell matches every shipped asset byte-for-byte under ${prefix}`,async()=>{
+    const w=await worker(prefix);
+    await w.lifecycle('install');
+    w.offline();
+    const dist=new URL('../dist/',import.meta.url);
+    const index=await w.get('./','navigate');
+    assert.match(await index.text(),/余烬信使/);
+    // Enumerate the package, not the worker list: a missing entry must fail this test.
+    for(const path of await fs.readdir(dist,{recursive:true})){
+      const name=path.replaceAll('\\','/');
+      const file=new URL(name,dist);
+      if(name==='sw.js'||!(await fs.stat(file)).isFile())continue;
+      const response=await w.get(name+'?offline-check=1');
+      assert.ok(response?.ok,`${prefix}${name} missing offline`);
+      assert.equal(Buffer.from(await response.arrayBuffer()).equals(await fs.readFile(file)),true,`${prefix}${name} stale offline`);
+    }
+    assert.equal(await w.get('../sibling/core.mjs'),undefined);
+  });
+}
 test('offline asset queries resolve and unrelated URLs are left alone',async()=>{const w=await worker();await w.lifecycle('install');w.offline();assert.match(await(await w.get('core.mjs?release=1')).text(),/createGame/);assert.equal(await w.get('unrelated.json'),undefined);assert.equal(await w.get('https://other.example/core.mjs'),undefined);});
 test('activation removes only old game caches and claims the client',async()=>{const w=await worker();await w.caches.open('ember-courier-old');await w.caches.open('another-app');await w.lifecycle('install');await w.lifecycle('activate');const keys=await w.caches.keys();assert.ok(keys.includes('another-app'));assert.equal(keys.includes('ember-courier-old'),false);assert.equal(w.claimed(),true);});
 
